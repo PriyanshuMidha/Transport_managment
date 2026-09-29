@@ -3,9 +3,10 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const defaultClientOrigins = ["http://localhost:5173", "http://localhost", "https://localhost", "capacitor://localhost"];
-const configuredClientOrigins = process.env.CLIENT_ORIGIN
+const envClientOrigins = process.env.CLIENT_ORIGIN
   ? process.env.CLIENT_ORIGIN.split(",").map((origin) => origin.trim()).filter(Boolean)
-  : defaultClientOrigins;
+  : [];
+const configuredClientOrigins = Array.from(new Set([...envClientOrigins, ...defaultClientOrigins]));
 
 export const env = {
   port: Number(process.env.PORT || 5000),
