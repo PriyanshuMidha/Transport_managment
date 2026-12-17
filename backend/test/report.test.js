@@ -270,3 +270,16 @@ describe("GET /api/transports from memory", () => {
     expect(Object.keys(res.body.data[0]).sort()).toEqual(["_id", "name"]);
   });
 });
+
+describe("CORS preflight", () => {
+  it("lets browsers cache the preflight so each call is one round trip", async () => {
+    const origin = process.env.CLIENT_ORIGIN?.split(",")[0]?.trim() || "http://localhost:5173";
+    const res = await request(app)
+      .options("/api/parcels/report/in-stock")
+      .set("Origin", origin)
+      .set("Access-Control-Request-Method", "GET")
+      .set("Access-Control-Request-Headers", "authorization");
+    expect(res.status).toBe(204);
+    expect(res.headers["access-control-max-age"]).toBe("86400");
+  });
+});

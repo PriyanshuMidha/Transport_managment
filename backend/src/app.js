@@ -56,6 +56,10 @@ export const createApp = () => {
     credentials: false,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
+    // Let browsers cache the preflight. Without this, every API call (they all send an
+    // Authorization header) is preceded by an OPTIONS request: two trips to the server
+    // instead of one. Chrome caps this at 2 hours, Firefox at 24.
+    maxAge: 86400,
   };
 
   app.use(cors(corsOptions));
