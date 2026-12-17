@@ -123,29 +123,77 @@ const parseIntInRange = (value, fallback, min, max) => {
   return Math.min(parsed, max);
 };
 
+// One aggregation = one round trip to MongoDB. When the database is far from the server,
+// each round trip costs hundreds of ms, so this matters more than raw query time.
+// It finds the sorted list of matching suppliers, counts them, takes one page of names,
+// and pulls that page's rows, all in a single request.
+const querySupplierPage = async (query, offset, limit) => {
+  // Rows for the page: same filters minus the search, since the names already matched it.
+  const { supplierName: _search, ...rowFilter } = query;
+
+  const [result] = await Parcel.aggregate([
+    { $match: query },
+    { $group: { _id: "$supplierName" } },
+    { $sort: { _id: 1 } },
+    {
+      $facet: {
+        total: [{ $count: "n" }],
+        page: [
+          { $skip: offset },
+          { $limit: limit },
+          { $group: { _id: null, names: { $push: "$_id" } } },
+          {
+            $lookup: {
+              from: Parcel.collection.name,
+              let: { names: "$names" },
+              pipeline: [
+                { $match: rowFilter },
+                { $match: { $expr: { $in: ["$supplierName", "$$names"] } } },
+                { $sort: { supplierName: 1, date: -1 } },
+                { $project: listProjection },
+              ],
+              as: "rows",
+            },
+          },
+        ],
+      },
+    },
+  ]);
+
+  const page = result.page[0];
+  return {
+    totalSuppliers: result.total[0]?.n ?? 0,
+    pageSupplierCount: page?.names.length ?? 0,
+    rows: page?.rows ?? [],
+  };
+};
+
 // Paginates a report by supplier (?offset=&limit= count suppliers, not rows), so every
 // supplier group arrives whole and the frontend's supplier grouping stays correct.
 const sendSupplierPage = async (req, res, status, message) => {
+  const started = performance.now();
   const query = buildReportQuery(status, req.query.search || "");
   const offset = parseIntInRange(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
   const limit = parseIntInRange(req.query.limit, DEFAULT_SUPPLIER_PAGE_SIZE, 1, MAX_SUPPLIER_PAGE_SIZE);
 
-  // Distinct supplier names are few (hundreds), so sorting them in memory is cheap.
-  const suppliers = (await Parcel.distinct("supplierName", query)).sort();
-  const pageSuppliers = suppliers.slice(offset, offset + limit);
+  const { totalSuppliers, pageSupplierCount, rows } = await querySupplierPage(query, offset, limit);
+  const dbDone = performance.now();
+  const data = await attachTransportRefs(rows);
 
-  // The $in replaces the search regex: pageSuppliers already matched it.
-  const rows = pageSuppliers.length
-    ? await fetchParcels({ ...query, supplierName: { $in: pageSuppliers } })
-    : [];
+  // Visible in the browser's DevTools (Network > Timing): splits server time from network time.
+  res.set("Server-Timing", `db;dur=${(dbDone - started).toFixed(1)}, app;dur=${(performance.now() - started).toFixed(1)}`);
+  if (req.headers.origin) {
+    // CORS already rejected disallowed origins; let allowed ones read the timings.
+    res.set("Timing-Allow-Origin", req.headers.origin);
+  }
 
-  const nextOffset = offset + pageSuppliers.length;
-  return sendSuccess(res, rows, message, 200, {
+  const nextOffset = offset + pageSupplierCount;
+  return sendSuccess(res, data, message, 200, {
     offset,
     limit,
-    totalSuppliers: suppliers.length,
+    totalSuppliers,
     nextOffset,
-    hasMore: nextOffset < suppliers.length,
+    hasMore: nextOffset < totalSuppliers,
   });
 };
 
