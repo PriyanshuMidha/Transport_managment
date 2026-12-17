@@ -4,9 +4,9 @@ import mongoose from "mongoose";
 import request from "supertest";
 import { createApp } from "../src/app.js";
 import { Transport } from "../src/models/Transport.js";
-import { credentials } from "./setup.js";
+import { connectTestDb, credentials, startTestServer } from "./setup.js";
 
-const app = createApp();
+let app; // http.Server from startTestServer, bound to 127.0.0.1
 let token;
 let transportId;
 
@@ -25,9 +25,8 @@ const createParcel = (overrides = {}) =>
   });
 
 beforeAll(async () => {
-  // Own database so this file never races with the other files' dropDatabase.
-  await mongoose.connect(process.env.MONGO_URI, { dbName: "transport_stock_test_report" });
-  await mongoose.connection.dropDatabase();
+  await connectTestDb("report");
+  app = await startTestServer(createApp());
 
   const transport = await Transport.create({ name: "ReportTransport", normalizedName: "reporttransport" });
   transportId = transport._id.toString();
@@ -46,6 +45,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await mongoose.connection.dropDatabase();
+  await new Promise((resolve) => app.close(resolve));
   await mongoose.disconnect();
 });
 

@@ -3,16 +3,18 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import mongoose from "mongoose";
 import request from "supertest";
 import { createApp } from "../src/app.js";
-import { credentials } from "./setup.js";
+import { connectTestDb, credentials, startTestServer } from "./setup.js";
 
-const app = createApp();
+let app; // http.Server from startTestServer, bound to 127.0.0.1
 
 beforeAll(async () => {
-  await mongoose.connect(process.env.MONGO_URI);
+  await connectTestDb("auth");
+  app = await startTestServer(createApp());
 });
 
 afterAll(async () => {
   await mongoose.connection.dropDatabase();
+  await new Promise((resolve) => app.close(resolve));
   await mongoose.disconnect();
 });
 

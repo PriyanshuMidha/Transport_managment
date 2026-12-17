@@ -4,15 +4,16 @@ import mongoose from "mongoose";
 import request from "supertest";
 import { createApp } from "../src/app.js";
 import { Transport } from "../src/models/Transport.js";
-import { credentials } from "./setup.js";
+import { connectTestDb, credentials, startTestServer } from "./setup.js";
 
-const app = createApp();
+let app; // http.Server from startTestServer, bound to 127.0.0.1
 let adminToken;
 let userToken;
 let transportId;
 
 beforeAll(async () => {
-  await mongoose.connect(process.env.MONGO_URI);
+  await connectTestDb("parcel");
+  app = await startTestServer(createApp());
 
   const transport = await Transport.create({ name: "TestTransport", normalizedName: "testtransport" });
   transportId = transport._id.toString();
@@ -26,6 +27,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await mongoose.connection.dropDatabase();
+  await new Promise((resolve) => app.close(resolve));
   await mongoose.disconnect();
 });
 
