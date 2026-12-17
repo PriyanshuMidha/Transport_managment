@@ -42,6 +42,11 @@ export const ReportTable = ({
   showOpenedDate = false,
   loading = false,
   emptyMessage = "No parcels found.",
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+  totalSuppliers,
+  loadedSuppliers,
 }) => {
   const groups = groupBySupplier(rows);
   const supplierNames = Object.keys(groups);
@@ -211,6 +216,17 @@ export const ReportTable = ({
           ))}
         </div>
       )}
+
+      {hasMore && onLoadMore ? (
+        <div className="report-load-more">
+          <span>
+            Showing {loadedSuppliers} of {totalSuppliers} suppliers
+          </span>
+          <button type="button" className="secondary-button" onClick={onLoadMore} disabled={loadingMore}>
+            {loadingMore ? "Loading..." : "Load more suppliers"}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 };

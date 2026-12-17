@@ -2,7 +2,8 @@ import bcrypt from "bcryptjs";
 
 process.env.JWT_SECRET = "test-jwt-secret";
 process.env.JWT_EXPIRES_IN = "1h";
-process.env.MONGO_URI = "mongodb://127.0.0.1:27017/transport_stock_test";
+// TEST_MONGO_URI lets you point tests at a throwaway Mongo instead of the default local one.
+process.env.MONGO_URI = process.env.TEST_MONGO_URI || "mongodb://127.0.0.1:27017/transport_stock_test";
 process.env.CLIENT_ORIGIN = "http://localhost:5173";
 process.env.ADMIN_USERNAME = "admin";
 process.env.ADMIN_PASSWORD_HASH = bcrypt.hashSync("adminpass", 4);

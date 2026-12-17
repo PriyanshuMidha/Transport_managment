@@ -10,27 +10,25 @@ export const getAllParcels = async () => {
   return response.data;
 };
 
-export const getOpenedReport = async (search = "") => {
+// Reports page by supplier. offset/limit count suppliers, not rows.
+// Resolves to { data: rows, meta: { offset, limit, totalSuppliers, nextOffset, hasMore } }.
+const getSupplierReport = (path, { search = "", offset = 0, limit } = {}) => {
   const query = new URLSearchParams();
 
   if (search.trim()) {
     query.set("search", search.trim());
   }
-
-  const response = await apiClient.get(`/parcels/report/opened${query.size ? `?${query.toString()}` : ""}`);
-  return response.data;
-};
-
-export const getInStockReport = async (search = "") => {
-  const query = new URLSearchParams();
-
-  if (search.trim()) {
-    query.set("search", search.trim());
+  query.set("offset", String(offset));
+  if (limit) {
+    query.set("limit", String(limit));
   }
 
-  const response = await apiClient.get(`/parcels/report/in-stock${query.size ? `?${query.toString()}` : ""}`);
-  return response.data;
+  return apiClient.get(`${path}?${query.toString()}`);
 };
+
+export const getOpenedReport = (params) => getSupplierReport("/parcels/report/opened", params);
+
+export const getInStockReport = (params) => getSupplierReport("/parcels/report/in-stock", params);
 
 export const markParcelOpened = async (parcelId) => {
   const response = await apiClient.patch(`/parcels/${parcelId}/open`);

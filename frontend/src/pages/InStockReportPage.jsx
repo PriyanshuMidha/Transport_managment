@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { getInStockReport } from "../api/parcels";
 import { EditParcelModal } from "../components/EditParcelModal";
 import { ReportTable } from "../components/ReportTable";
+import { useSupplierReport } from "../hooks/useSupplierReport";
 
 export const InStockReportPage = ({
   transports,
@@ -10,52 +11,16 @@ export const InStockReportPage = ({
   actionLoadingId,
   onAddTransportClick,
 }) => {
-  const [rows, setRows] = useState([]);
-  const [search, setSearch] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [searchLoading, setSearchLoading] = useState(false);
+  const { rows, search, setSearch, error, setError, loading, searchLoading, reload, paginationProps } =
+    useSupplierReport(getInStockReport);
   const [editingParcel, setEditingParcel] = useState(null);
-
-  const loadRows = async (searchText = search, options = {}) => {
-    const { preserveRows = false } = options;
-
-    if (preserveRows) {
-      setSearchLoading(true);
-    } else {
-      setLoading(true);
-    }
-
-    setError("");
-
-    try {
-      const response = await getInStockReport(searchText);
-      setRows(response);
-    } catch (loadError) {
-      setError(loadError.message);
-    } finally {
-      if (preserveRows) {
-        setSearchLoading(false);
-      } else {
-        setLoading(false);
-      }
-    }
-  };
-
-  useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      loadRows(search, { preserveRows: rows.length > 0 || search.trim().length > 0 });
-    }, 350);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [search]);
 
   const handleUpdateParcel = async (parcel, payload) => {
     setError("");
 
     try {
       await onUpdateParcel(parcel, payload);
-      await loadRows(search);
+      await reload();
     } catch (submitError) {
       setError(submitError.message);
       throw submitError;
@@ -67,7 +32,7 @@ export const InStockReportPage = ({
 
     try {
       await onMarkOpened(parcel);
-      await loadRows(search);
+      await reload();
     } catch (actionError) {
       setError(actionError.message);
     }
@@ -88,6 +53,7 @@ export const InStockReportPage = ({
             searchPlaceholder="Search by supplier name"
             loading={searchLoading}
             emptyMessage="No in-stock parcels found."
+            {...paginationProps}
             actions={[
               {
                 key: "edit",

@@ -1,50 +1,15 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { deleteParcel, getOpenedReport } from "../api/parcels";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
 import { ReportTable } from "../components/ReportTable";
+import { useSupplierReport } from "../hooks/useSupplierReport";
 
 export const OpenedReportPage = ({ canDelete = false }) => {
-  const [rows, setRows] = useState([]);
-  const [search, setSearch] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [searchLoading, setSearchLoading] = useState(false);
+  const { rows, search, setSearch, error, setError, loading, searchLoading, reload, paginationProps } =
+    useSupplierReport(getOpenedReport);
   const [actionLoadingId, setActionLoadingId] = useState("");
   const [pendingDeleteParcel, setPendingDeleteParcel] = useState(null);
   const [deleting, setDeleting] = useState(false);
-
-  const loadRows = async (searchText = search, options = {}) => {
-    const { preserveRows = false } = options;
-
-    if (preserveRows) {
-      setSearchLoading(true);
-    } else {
-      setLoading(true);
-    }
-
-    setError("");
-
-    try {
-      const response = await getOpenedReport(searchText);
-      setRows(response);
-    } catch (loadError) {
-      setError(loadError.message);
-    } finally {
-      if (preserveRows) {
-        setSearchLoading(false);
-      } else {
-        setLoading(false);
-      }
-    }
-  };
-
-  useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      loadRows(search, { preserveRows: rows.length > 0 || search.trim().length > 0 });
-    }, 350);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [search]);
 
   const handleConfirmDelete = async (password) => {
     const parcel = pendingDeleteParcel;
@@ -55,7 +20,7 @@ export const OpenedReportPage = ({ canDelete = false }) => {
     try {
       await deleteParcel(parcel._id, password);
       setPendingDeleteParcel(null);
-      await loadRows(search);
+      await reload();
     } catch (actionError) {
       setError(actionError.message);
       throw actionError;
@@ -81,6 +46,7 @@ export const OpenedReportPage = ({ canDelete = false }) => {
             showOpenedDate
             loading={searchLoading}
             emptyMessage="No opened parcels found."
+            {...paginationProps}
             actions={
               canDelete
                 ? [

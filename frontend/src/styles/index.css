@@ -663,3 +663,14 @@ th {
     padding: 18px;
   }
 }
+
+.report-load-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+  color: var(--muted, #6b7280);
+  font-size: 0.9rem;
+}

@@ -2,13 +2,32 @@ import bcrypt from "bcryptjs";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { env } from "../config/env.js";
 import { Parcel } from "../models/Parcel.js";
-import { Transport } from "../models/Transport.js";
 import { createError, sendSuccess } from "../utils/apiResponse.js";
 import { PARCEL_STATUS } from "../utils/constants.js";
+import { attachTransportRefs, getTransportRef } from "../services/transportCache.js";
 
-const parcelPopulate = {
-  path: "transportId",
-  select: "name",
+// Only the fields the frontend reads. Keeps the payload and BSON decode small.
+const listProjection = {
+  supplierName: 1,
+  receiverName: 1,
+  transportId: 1,
+  billNumber: 1,
+  builtyNumber: 1,
+  lotNumber: 1,
+  date: 1,
+  status: 1,
+  openedDate: 1,
+};
+
+const MAX_SEARCH_LENGTH = 100;
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const fetchParcels = async (query) => {
+  const rows = await Parcel.find(query, listProjection)
+    .sort({ supplierName: 1, date: -1 })
+    .lean();
+  return attachTransportRefs(rows);
 };
 
 const validateBasePayload = async ({
@@ -20,7 +39,7 @@ const validateBasePayload = async ({
   builtyNumber,
   lotNumber,
 }) => {
-  const transport = await Transport.findById(transportId);
+  const transport = await getTransportRef(transportId);
 
   if (!transport) {
     throw createError("Selected transport does not exist", 400);
@@ -60,11 +79,12 @@ const buildReportQuery = (status, search = "") => {
     isDeleted: false,
   };
 
-  const trimmedSearch = search.trim();
+  const trimmedSearch = String(search).trim().slice(0, MAX_SEARCH_LENGTH);
 
   if (trimmedSearch) {
+    // Escape user input so it is matched literally (no regex injection or ReDoS).
     query.supplierName = {
-      $regex: trimmedSearch,
+      $regex: escapeRegex(trimmedSearch),
       $options: "i",
     };
   }
@@ -72,39 +92,70 @@ const buildReportQuery = (status, search = "") => {
   return query;
 };
 
+const populateOne = async (parcelId) => {
+  const parcel = await Parcel.findById(parcelId).lean();
+  if (!parcel) return null;
+  return {
+    ...parcel,
+    transportId: await getTransportRef(parcel.transportId),
+  };
+};
+
 export const createParcel = asyncHandler(async (req, res) => {
   const payload = await formatCreatePayload(req.body, req.user.username);
   const parcel = await Parcel.create(payload);
-  const populatedParcel = await Parcel.findById(parcel._id).populate(parcelPopulate);
+  const populatedParcel = await populateOne(parcel._id);
 
   return sendSuccess(res, populatedParcel, "Parcel created successfully", 201);
 });
 
 export const getParcels = asyncHandler(async (req, res) => {
-  const parcels = await Parcel.find({ isDeleted: false })
-    .populate(parcelPopulate)
-    .sort({ supplierName: 1, date: -1 })
-    .lean();
+  const parcels = await fetchParcels({ isDeleted: false });
   return sendSuccess(res, parcels, "Parcels fetched successfully");
 });
 
-export const getOpenedParcelsReport = asyncHandler(async (req, res) => {
-  const parcels = await Parcel.find(buildReportQuery(PARCEL_STATUS.OPENED, req.query.search || ""))
-    .populate(parcelPopulate)
-    .sort({ supplierName: 1, date: -1 })
-    .lean();
+const DEFAULT_SUPPLIER_PAGE_SIZE = 20;
+const MAX_SUPPLIER_PAGE_SIZE = 100;
 
-  return sendSuccess(res, parcels, "Opened report fetched successfully");
-});
+const parseIntInRange = (value, fallback, min, max) => {
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed) || parsed < min) return fallback;
+  return Math.min(parsed, max);
+};
 
-export const getInStockParcelsReport = asyncHandler(async (req, res) => {
-  const parcels = await Parcel.find(buildReportQuery(PARCEL_STATUS.IN_STOCK, req.query.search || ""))
-    .populate(parcelPopulate)
-    .sort({ supplierName: 1, date: -1 })
-    .lean();
+// Paginates a report by supplier (?offset=&limit= count suppliers, not rows), so every
+// supplier group arrives whole and the frontend's supplier grouping stays correct.
+const sendSupplierPage = async (req, res, status, message) => {
+  const query = buildReportQuery(status, req.query.search || "");
+  const offset = parseIntInRange(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+  const limit = parseIntInRange(req.query.limit, DEFAULT_SUPPLIER_PAGE_SIZE, 1, MAX_SUPPLIER_PAGE_SIZE);
 
-  return sendSuccess(res, parcels, "In-stock report fetched successfully");
-});
+  // Distinct supplier names are few (hundreds), so sorting them in memory is cheap.
+  const suppliers = (await Parcel.distinct("supplierName", query)).sort();
+  const pageSuppliers = suppliers.slice(offset, offset + limit);
+
+  // The $in replaces the search regex: pageSuppliers already matched it.
+  const rows = pageSuppliers.length
+    ? await fetchParcels({ ...query, supplierName: { $in: pageSuppliers } })
+    : [];
+
+  const nextOffset = offset + pageSuppliers.length;
+  return sendSuccess(res, rows, message, 200, {
+    offset,
+    limit,
+    totalSuppliers: suppliers.length,
+    nextOffset,
+    hasMore: nextOffset < suppliers.length,
+  });
+};
+
+export const getOpenedParcelsReport = asyncHandler((req, res) =>
+  sendSupplierPage(req, res, PARCEL_STATUS.OPENED, "Opened report fetched successfully")
+);
+
+export const getInStockParcelsReport = asyncHandler((req, res) =>
+  sendSupplierPage(req, res, PARCEL_STATUS.IN_STOCK, "In-stock report fetched successfully")
+);
 
 export const editParcel = asyncHandler(async (req, res) => {
   const parcel = await Parcel.findById(req.params.id);
@@ -129,7 +180,7 @@ export const editParcel = asyncHandler(async (req, res) => {
 
   await parcel.save();
 
-  const populatedParcel = await Parcel.findById(parcel._id).populate(parcelPopulate);
+  const populatedParcel = await populateOne(parcel._id);
   return sendSuccess(res, populatedParcel, "Parcel updated successfully");
 });
 
@@ -155,7 +206,7 @@ export const markParcelOpened = asyncHandler(async (req, res) => {
 
   await parcel.save();
 
-  const populatedParcel = await Parcel.findById(parcel._id).populate(parcelPopulate);
+  const populatedParcel = await populateOne(parcel._id);
   return sendSuccess(res, populatedParcel, "Parcel marked as opened successfully");
 });
 
