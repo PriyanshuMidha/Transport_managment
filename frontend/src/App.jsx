@@ -10,12 +10,12 @@ import { LoginPage } from "./pages/LoginPage";
 import { ParcelEntryPage } from "./pages/ParcelEntryPage";
 import { InStockReportPage } from "./pages/InStockReportPage";
 import { OpenedReportPage } from "./pages/OpenedReportPage";
+import { clearReportViewCache } from "./hooks/useSupplierReport";
 
 export default function App() {
   const [authed, setAuthed] = useState(Boolean(getToken()));
   const [role, setRoleState] = useState(getRole());
   const [transports, setTransports] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [savingParcel, setSavingParcel] = useState(false);
   const [savingTransport, setSavingTransport] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -25,12 +25,12 @@ export default function App() {
 
   const handleLogout = () => {
     logout();
+    clearReportViewCache();
     setAuthed(false);
     setRoleState(null);
   };
 
   const loadData = async () => {
-    setLoading(true);
     setError("");
 
     try {
@@ -41,8 +41,6 @@ export default function App() {
       if (!getToken()) {
         setAuthed(false);
       }
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -144,10 +142,10 @@ export default function App() {
         </header>
 
         {error ? <div className="banner error-banner">{error}</div> : null}
-        {loading ? <div className="card loading-card">Loading data...</div> : null}
 
-        {!loading ? (
-          <Routes>
+        {/* Pages render right away: reports load in parallel with transports instead of
+            waiting for them. Only the transport dropdowns need that list. */}
+        <Routes>
             <Route
               path="/"
               element={
@@ -174,8 +172,7 @@ export default function App() {
             <Route path="/opened-report" element={<OpenedReportPage canDelete={role === "admin"} />} />
             <Route path="/reports" element={<Navigate to="/in-stock-report" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        ) : null}
+        </Routes>
       </div>
 
       <AddTransportModal

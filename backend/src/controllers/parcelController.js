@@ -5,6 +5,7 @@ import { Parcel } from "../models/Parcel.js";
 import { createError, sendSuccess } from "../utils/apiResponse.js";
 import { PARCEL_STATUS } from "../utils/constants.js";
 import { attachTransportRefs, getTransportRef } from "../services/transportCache.js";
+import { clearReportCache, getCachedReport, setCachedReport } from "../services/reportCache.js";
 
 // Only the fields the frontend reads. Keeps the payload and BSON decode small.
 const listProjection = {
@@ -104,6 +105,7 @@ const populateOne = async (parcelId) => {
 export const createParcel = asyncHandler(async (req, res) => {
   const payload = await formatCreatePayload(req.body, req.user.username);
   const parcel = await Parcel.create(payload);
+  clearReportCache();
   const populatedParcel = await populateOne(parcel._id);
 
   return sendSuccess(res, populatedParcel, "Parcel created successfully", 201);
@@ -176,25 +178,33 @@ const sendSupplierPage = async (req, res, status, message) => {
   const offset = parseIntInRange(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
   const limit = parseIntInRange(req.query.limit, DEFAULT_SUPPLIER_PAGE_SIZE, 1, MAX_SUPPLIER_PAGE_SIZE);
 
-  const { totalSuppliers, pageSupplierCount, rows } = await querySupplierPage(query, offset, limit);
-  const dbDone = performance.now();
-  const data = await attachTransportRefs(rows);
+  const cacheKey = JSON.stringify([status, query.supplierName?.$regex ?? "", offset, limit]);
+  let page = getCachedReport(cacheKey);
+  const cacheHit = Boolean(page);
+  let dbMs = 0;
+
+  if (!page) {
+    const { totalSuppliers, pageSupplierCount, rows } = await querySupplierPage(query, offset, limit);
+    dbMs = performance.now() - started;
+    const nextOffset = offset + pageSupplierCount;
+    page = {
+      data: await attachTransportRefs(rows),
+      meta: { offset, limit, totalSuppliers, nextOffset, hasMore: nextOffset < totalSuppliers },
+    };
+    setCachedReport(cacheKey, page);
+  }
 
   // Visible in the browser's DevTools (Network > Timing): splits server time from network time.
-  res.set("Server-Timing", `db;dur=${(dbDone - started).toFixed(1)}, app;dur=${(performance.now() - started).toFixed(1)}`);
+  res.set(
+    "Server-Timing",
+    `cache;desc=${cacheHit ? "hit" : "miss"}, db;dur=${dbMs.toFixed(1)}, app;dur=${(performance.now() - started).toFixed(1)}`
+  );
   if (req.headers.origin) {
     // CORS already rejected disallowed origins; let allowed ones read the timings.
     res.set("Timing-Allow-Origin", req.headers.origin);
   }
 
-  const nextOffset = offset + pageSupplierCount;
-  return sendSuccess(res, data, message, 200, {
-    offset,
-    limit,
-    totalSuppliers,
-    nextOffset,
-    hasMore: nextOffset < totalSuppliers,
-  });
+  return sendSuccess(res, page.data, message, 200, page.meta);
 };
 
 export const getOpenedParcelsReport = asyncHandler((req, res) =>
@@ -227,6 +237,7 @@ export const editParcel = asyncHandler(async (req, res) => {
   });
 
   await parcel.save();
+  clearReportCache();
 
   const populatedParcel = await populateOne(parcel._id);
   return sendSuccess(res, populatedParcel, "Parcel updated successfully");
@@ -253,6 +264,7 @@ export const markParcelOpened = asyncHandler(async (req, res) => {
   parcel.updatedBy = req.user.username;
 
   await parcel.save();
+  clearReportCache();
 
   const populatedParcel = await populateOne(parcel._id);
   return sendSuccess(res, populatedParcel, "Parcel marked as opened successfully");
@@ -285,6 +297,7 @@ export const deleteParcel = asyncHandler(async (req, res) => {
   parcel.updatedBy = req.user.username;
 
   await parcel.save();
+  clearReportCache();
 
   return sendSuccess(res, null, "Parcel deleted successfully");
 });
@@ -301,6 +314,7 @@ export const cleanupDeletedParcels = asyncHandler(async (req, res) => {
       $lte: thresholdDate,
     },
   });
+  clearReportCache();
 
   return sendSuccess(
     res,

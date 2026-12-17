@@ -201,3 +201,72 @@ describe("transport cache", () => {
     expect(res.body.message).toBe("Selected transport does not exist");
   });
 });
+
+describe("report cache", () => {
+  const timing = (res) => res.headers["server-timing"] || "";
+  const inStock = (q = "") => auth(request(app).get(`/api/parcels/report/in-stock?search=Kappa${q}`));
+
+  it("serves a repeat request from cache, with Server-Timing showing hit/miss", async () => {
+    await createParcel({ supplierName: "Kappa" }); // a write clears the cache
+    const first = await inStock();
+    expect(timing(first)).toContain("cache;desc=miss");
+    const second = await inStock();
+    expect(timing(second)).toContain("cache;desc=hit");
+    expect(second.body).toEqual(first.body);
+  });
+
+  it("clears on create so new parcels show up immediately", async () => {
+    const before = await inStock();
+    await createParcel({ supplierName: "Kappa", billNumber: "K-new" });
+    const after = await inStock();
+    expect(timing(after)).toContain("cache;desc=miss");
+    expect(after.body.data.length).toBe(before.body.data.length + 1);
+  });
+
+  it("clears on edit, open and delete", async () => {
+    const created = await createParcel({ supplierName: "Kappa", billNumber: "K-edit" });
+    const id = created.body.data._id;
+    await inStock(); // warm
+
+    await auth(request(app).patch(`/api/parcels/${id}`)).send({
+      date: "2026-01-01",
+      supplierName: "Kappa",
+      receiverName: "Edited",
+      transportId,
+      billNumber: "K-edit",
+      builtyNumber: "BT1",
+      lotNumber: "L1",
+    });
+    const edited = await inStock();
+    expect(edited.body.data.find((r) => r._id === id).receiverName).toBe("Edited");
+
+    await auth(request(app).patch(`/api/parcels/${id}/open`));
+    const afterOpen = await inStock();
+    expect(afterOpen.body.data.find((r) => r._id === id)).toBeUndefined();
+
+    const opened = await auth(request(app).get("/api/parcels/report/opened?search=Kappa"));
+    expect(opened.body.data.find((r) => r._id === id)).toBeDefined();
+    await auth(request(app).delete(`/api/parcels/${id}`)).send({ confirmPassword: credentials.deletePassword });
+    const afterDelete = await auth(request(app).get("/api/parcels/report/opened?search=Kappa"));
+    expect(afterDelete.body.data.find((r) => r._id === id)).toBeUndefined();
+  });
+
+  it("keeps different pages and searches separate", async () => {
+    const a = await auth(request(app).get("/api/parcels/report/in-stock?limit=1&offset=0"));
+    const b = await auth(request(app).get("/api/parcels/report/in-stock?limit=1&offset=1"));
+    expect(a.body.data[0].supplierName).not.toBe(b.body.data[0].supplierName);
+  });
+});
+
+describe("GET /api/transports from memory", () => {
+  it("returns sorted _id/name and includes newly created transports", async () => {
+    const created = await auth(request(app).post("/api/transports")).send({ name: "AaaFirst" });
+    expect(created.status).toBe(201);
+    const res = await auth(request(app).get("/api/transports"));
+    expect(res.status).toBe(200);
+    const names = res.body.data.map((t) => t.name);
+    expect(names).toContain("AaaFirst");
+    expect(names).toEqual([...names].sort((x, y) => x.localeCompare(y)));
+    expect(Object.keys(res.body.data[0]).sort()).toEqual(["_id", "name"]);
+  });
+});

@@ -1,10 +1,12 @@
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { Transport } from "../models/Transport.js";
 import { createError, sendSuccess } from "../utils/apiResponse.js";
-import { refreshTransportCache } from "../services/transportCache.js";
+import { listTransports, refreshTransportCache } from "../services/transportCache.js";
+import { clearReportCache } from "../services/reportCache.js";
 
 export const getTransports = asyncHandler(async (req, res) => {
-  const transports = await Transport.find().sort({ name: 1 }).lean();
+  // Served from memory: the frontend only needs _id and name.
+  const transports = await listTransports();
   return sendSuccess(res, transports, "Transports fetched successfully");
 });
 
@@ -18,6 +20,7 @@ export const createTransport = asyncHandler(async (req, res) => {
   }
 
   const transport = await Transport.create({ name, normalizedName });
+  clearReportCache();
   await refreshTransportCache();
   return sendSuccess(res, transport, "Transport created successfully", 201);
 });

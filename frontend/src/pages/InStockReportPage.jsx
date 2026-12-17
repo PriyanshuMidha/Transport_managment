@@ -12,7 +12,7 @@ export const InStockReportPage = ({
   onAddTransportClick,
 }) => {
   const { rows, search, setSearch, error, setError, loading, searchLoading, reload, paginationProps } =
-    useSupplierReport(getInStockReport);
+    useSupplierReport(getInStockReport, "in-stock");
   const [editingParcel, setEditingParcel] = useState(null);
 
   const handleUpdateParcel = async (parcel, payload) => {

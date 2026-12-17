@@ -6,7 +6,7 @@ import { useSupplierReport } from "../hooks/useSupplierReport";
 
 export const OpenedReportPage = ({ canDelete = false }) => {
   const { rows, search, setSearch, error, setError, loading, searchLoading, reload, paginationProps } =
-    useSupplierReport(getOpenedReport);
+    useSupplierReport(getOpenedReport, "opened");
   const [actionLoadingId, setActionLoadingId] = useState("");
   const [pendingDeleteParcel, setPendingDeleteParcel] = useState(null);
   const [deleting, setDeleting] = useState(false);
