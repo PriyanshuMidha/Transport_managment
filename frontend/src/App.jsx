@@ -6,6 +6,7 @@ import { createParcel, markParcelOpened, updateParcel } from "./api/parcels";
 import { createTransport, getTransports } from "./api/transports";
 import { AddTransportModal } from "./components/AddTransportModal";
 import { Toast } from "./components/Toast";
+import { NotificationPrompt } from "./components/NotificationPrompt";
 import { LoginPage } from "./pages/LoginPage";
 import { ParcelEntryPage } from "./pages/ParcelEntryPage";
 import { InStockReportPage } from "./pages/InStockReportPage";
@@ -191,6 +192,8 @@ export default function App() {
           {orderAlert.body ? <span>{orderAlert.body}</span> : null}
         </button>
       ) : null}
+
+      <NotificationPrompt enabled={authed} />
 
       <Toast message={toastMessage} onDismiss={() => setToastMessage("")} />
     </>

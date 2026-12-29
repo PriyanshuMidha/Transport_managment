@@ -23,17 +23,35 @@ const describe = (parcel) => {
 
 const isNative = Capacitor.isNativePlatform();
 
-const requestSystemPermission = async () => {
+// "granted" | "denied" | "prompt" (not asked yet) | "unsupported"
+export const getNotificationPermission = async () => {
   try {
     if (isNative) {
       const { display } = await LocalNotifications.checkPermissions();
-      if (display !== "granted") await LocalNotifications.requestPermissions();
-    } else if ("Notification" in window && Notification.permission === "default") {
-      await Notification.requestPermission();
+      return display === "granted" ? "granted" : display === "denied" ? "denied" : "prompt";
+    }
+    if (!("Notification" in window)) return "unsupported";
+    return Notification.permission === "default" ? "prompt" : Notification.permission;
+  } catch {
+    return "unsupported";
+  }
+};
+
+// Must run from a tap (browsers ignore permission requests without one).
+export const requestNotificationPermission = async () => {
+  try {
+    if (isNative) {
+      const { display } = await LocalNotifications.requestPermissions();
+      return display === "granted" ? "granted" : "denied";
+    }
+    if ("Notification" in window) {
+      const result = await Notification.requestPermission();
+      return result === "default" ? "prompt" : result;
     }
   } catch {
     // Permission is optional: the in-app banner still shows.
   }
+  return "unsupported";
 };
 
 const showSystemNotification = async (title, body) => {
@@ -104,7 +122,6 @@ export const useNewOrderNotifications = (enabled) => {
       if (document.visibilityState === "visible") poll();
     };
 
-    requestSystemPermission();
     poll().then(() => !cancelled && schedule());
     document.addEventListener("visibilitychange", onVisible);
 

@@ -763,3 +763,68 @@ th {
   width: auto;
   white-space: nowrap;
 }
+
+/* Quick day filter: All / Today / Yesterday */
+.day-chips {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.day-chip {
+  border: 1px solid rgba(16, 34, 31, 0.14);
+  background: #fff;
+  color: var(--accent-dark);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.day-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* When a record was entered / opened, on every card and row. */
+.report-card-stamp {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.report-card-stamp.today,
+.today-cell {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Notification permission pop-up */
+.notification-prompt {
+  max-width: 420px;
+  display: grid;
+  gap: 12px;
+}
+
+.notification-prompt h3 {
+  margin: 0;
+}
+
+.notification-prompt p {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.notification-prompt-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.notification-prompt-actions button {
+  width: auto;
+}

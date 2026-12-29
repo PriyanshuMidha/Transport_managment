@@ -1,5 +1,10 @@
 import { useState } from "react";
 
+const localDayKey = (value) => {
+  const d = new Date(value);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
 const formatDate = (value) => {
   if (!value) {
     return "-";
@@ -8,12 +13,22 @@ const formatDate = (value) => {
   return new Date(value).toLocaleDateString("en-IN");
 };
 
+const timeLabel = (d) => d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
+// "Today, 3:15 pm" / "Yesterday, 9:02 am" / "27 Dec 2026, 4:40 pm"
+const formatDateTime = (value) => {
+  if (!value) return "-";
+  const d = new Date(value);
+  const key = localDayKey(d);
+  if (key === localDayKey(Date.now())) return `Today, ${timeLabel(d)}`;
+  if (key === localDayKey(Date.now() - 24 * 60 * 60 * 1000)) return `Yesterday, ${timeLabel(d)}`;
+  return `${d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}, ${timeLabel(d)}`;
+};
+
+const isToday = (value) => Boolean(value) && localDayKey(value) === localDayKey(Date.now());
+
 // Rows arrive newest first. Group into days (local time), then suppliers within a day,
 // keeping that order: the newest day first, the most recently active supplier first.
-const localDayKey = (value) => {
-  const d = new Date(value);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 
 const groupByDayAndSupplier = (rows, dayField) => {
   const days = new Map();
@@ -78,7 +93,7 @@ export const ReportTable = ({
   onDayChange,
 }) => {
   const days = groupByDayAndSupplier(rows, dayField);
-  const desktopColSpan = showOpenedDate ? 10 : 9;
+  const desktopColSpan = showOpenedDate ? 11 : 10;
   const [expandedIds, setExpandedIds] = useState({});
 
   const toggleExpanded = (id) => {
@@ -110,11 +125,26 @@ export const ReportTable = ({
               <span>{dayLabel}</span>
               <div className="day-field-row">
                 <input type="date" value={dayValue} onChange={(event) => onDayChange(event.target.value)} />
-                {dayValue ? (
-                  <button type="button" className="ghost-button" onClick={() => onDayChange("")}>
-                    All days
+              </div>
+              <div className="day-chips" role="group" aria-label={dayLabel}>
+                {[
+                  ["All", ""],
+                  ["Today", localDayKey(Date.now())],
+                  ["Yesterday", localDayKey(Date.now() - 24 * 60 * 60 * 1000)],
+                ].map(([label, value]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={`day-chip ${dayValue === value ? "active" : ""}`}
+                    aria-pressed={dayValue === value}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      onDayChange(value);
+                    }}
+                  >
+                    {label}
                   </button>
-                ) : null}
+                ))}
               </div>
             </label>
           ) : null}
@@ -155,7 +185,8 @@ export const ReportTable = ({
                       <th>Bill Number</th>
                       <th>Builty Number</th>
                       <th>Lot Number</th>
-                      {showOpenedDate ? <th>Opened Date</th> : null}
+                      <th>Entered On</th>
+                      {showOpenedDate ? <th>Opened On</th> : null}
                       <th>Status</th>
                       <th>Action</th>
                     </tr>
@@ -170,7 +201,12 @@ export const ReportTable = ({
                         <td>{row.billNumber}</td>
                         <td>{row.builtyNumber}</td>
                         <td>{row.lotNumber}</td>
-                        {showOpenedDate ? <td>{formatDate(row.openedDate)}</td> : null}
+                        <td className={isToday(row.createdAt) && !showOpenedDate ? "today-cell" : ""}>
+                          {formatDateTime(row.createdAt)}
+                        </td>
+                        {showOpenedDate ? (
+                          <td className={isToday(row.openedDate) ? "today-cell" : ""}>{formatDateTime(row.openedDate)}</td>
+                        ) : null}
                         <td>
                           <span className={`status-pill ${row.status === "OPENED" ? "opened" : "stock"}`}>{row.status}</span>
                         </td>
@@ -210,8 +246,13 @@ export const ReportTable = ({
                             {row.status}
                           </span>
                         </div>
+                        <div className={`report-card-stamp ${isToday(showOpenedDate ? row.openedDate : row.createdAt) ? "today" : ""}`}>
+                          {showOpenedDate
+                            ? `Opened: ${formatDateTime(row.openedDate)}`
+                            : `Entered: ${formatDateTime(row.createdAt)}`}
+                        </div>
                         <div className="report-card-subline">
-                          <span>{formatDate(row.date)}</span>
+                          <span>Bill {row.billNumber || "-"}</span>
                           <span>{row.transportId?.name || "-"}</span>
                           <span className="report-card-chevron">{isExpanded ? "Hide" : "View details"}</span>
                         </div>
@@ -248,10 +289,14 @@ export const ReportTable = ({
                               <span className="card-label">Lot Number</span>
                               <strong>{row.lotNumber}</strong>
                             </div>
+                            <div>
+                              <span className="card-label">Entered On</span>
+                              <strong>{formatDateTime(row.createdAt)}</strong>
+                            </div>
                             {showOpenedDate ? (
                               <div>
-                                <span className="card-label">Opened Date</span>
-                                <strong>{formatDate(row.openedDate)}</strong>
+                                <span className="card-label">Opened On</span>
+                                <strong>{formatDateTime(row.openedDate)}</strong>
                               </div>
                             ) : null}
                           </div>
