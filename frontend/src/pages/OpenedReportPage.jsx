@@ -5,7 +5,7 @@ import { ReportTable } from "../components/ReportTable";
 import { useSupplierReport } from "../hooks/useSupplierReport";
 
 export const OpenedReportPage = ({ canDelete = false }) => {
-  const { rows, search, setSearch, error, setError, loading, searchLoading, reload, paginationProps } =
+  const { rows, search, setSearch, day, setDay, error, setError, loading, searchLoading, reload, paginationProps } =
     useSupplierReport(getOpenedReport, "opened");
   const [actionLoadingId, setActionLoadingId] = useState("");
   const [pendingDeleteParcel, setPendingDeleteParcel] = useState(null);
@@ -42,11 +42,15 @@ export const OpenedReportPage = ({ canDelete = false }) => {
             rows={rows}
             searchValue={search}
             onSearchChange={setSearch}
-            searchPlaceholder="Search by supplier name"
+            searchPlaceholder="Party name, bill no. or builty no."
             showOpenedDate
             loading={searchLoading}
             emptyMessage="No opened parcels found."
             {...paginationProps}
+            dayField="openedDate"
+            dayLabel="Opened on"
+            dayValue={day}
+            onDayChange={setDay}
             actions={
               canDelete
                 ? [

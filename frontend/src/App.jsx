@@ -11,6 +11,7 @@ import { ParcelEntryPage } from "./pages/ParcelEntryPage";
 import { InStockReportPage } from "./pages/InStockReportPage";
 import { OpenedReportPage } from "./pages/OpenedReportPage";
 import { clearReportViewCache } from "./hooks/useSupplierReport";
+import { markCreatedHere, useNewOrderNotifications } from "./hooks/useNewOrderNotifications";
 
 export default function App() {
   const [authed, setAuthed] = useState(Boolean(getToken()));
@@ -22,6 +23,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [toastMessage, setToastMessage] = useState("");
   const [actionLoadingId, setActionLoadingId] = useState("");
+  const { alert: orderAlert, dismissAlert } = useNewOrderNotifications(authed);
 
   const handleLogout = () => {
     logout();
@@ -66,7 +68,8 @@ export default function App() {
     setSavingParcel(true);
 
     try {
-      await createParcel(payload);
+      const parcel = await createParcel(payload);
+      markCreatedHere(parcel?._id);
       setToastMessage("Parcel saved successfully");
     } finally {
       setSavingParcel(false);
@@ -181,6 +184,13 @@ export default function App() {
         onSubmit={handleCreateTransport}
         loading={savingTransport}
       />
+
+      {orderAlert ? (
+        <button type="button" key={orderAlert.key} className="order-alert" role="status" onClick={dismissAlert}>
+          <strong>{orderAlert.title}</strong>
+          {orderAlert.body ? <span>{orderAlert.body}</span> : null}
+        </button>
+      ) : null}
 
       <Toast message={toastMessage} onDismiss={() => setToastMessage("")} />
     </>

@@ -8,17 +8,42 @@ const formatDate = (value) => {
   return new Date(value).toLocaleDateString("en-IN");
 };
 
-const groupBySupplier = (rows) =>
-  rows.reduce((groups, row) => {
-    const key = row.supplierName || "Unknown Supplier";
+// Rows arrive newest first. Group into days (local time), then suppliers within a day,
+// keeping that order: the newest day first, the most recently active supplier first.
+const localDayKey = (value) => {
+  const d = new Date(value);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
-    if (!groups[key]) {
-      groups[key] = [];
-    }
+const groupByDayAndSupplier = (rows, dayField) => {
+  const days = new Map();
+  for (const row of rows) {
+    const value = row[dayField] || row.date;
+    const dayKey = value ? localDayKey(value) : "unknown";
+    if (!days.has(dayKey)) days.set(dayKey, { value, count: 0, suppliers: new Map() });
+    const dayGroup = days.get(dayKey);
+    const supplier = row.supplierName || "Unknown Supplier";
+    if (!dayGroup.suppliers.has(supplier)) dayGroup.suppliers.set(supplier, []);
+    dayGroup.suppliers.get(supplier).push(row);
+    dayGroup.count += 1;
+  }
+  return [...days.entries()];
+};
 
-    groups[key].push(row);
-    return groups;
-  }, {});
+const formatDayHeading = (dayKey, value) => {
+  if (dayKey === "unknown") return "Unknown date";
+  const today = localDayKey(Date.now());
+  const yesterday = localDayKey(Date.now() - 24 * 60 * 60 * 1000);
+  const label = new Date(value).toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  if (dayKey === today) return `Today · ${label}`;
+  if (dayKey === yesterday) return `Yesterday · ${label}`;
+  return label;
+};
 
 const renderActionButton = (row, action) => (
   <button
@@ -45,11 +70,14 @@ export const ReportTable = ({
   hasMore = false,
   loadingMore = false,
   onLoadMore,
-  totalSuppliers,
-  loadedSuppliers,
+  total,
+  loaded,
+  dayField = "createdAt",
+  dayLabel = "Entered on",
+  dayValue = "",
+  onDayChange,
 }) => {
-  const groups = groupBySupplier(rows);
-  const supplierNames = Object.keys(groups);
+  const days = groupByDayAndSupplier(rows, dayField);
   const desktopColSpan = showOpenedDate ? 10 : 9;
   const [expandedIds, setExpandedIds] = useState({});
 
@@ -69,7 +97,7 @@ export const ReportTable = ({
         </div>
         <div className="report-header-tools">
           <label className="field search-field">
-            <span>Search Supplier</span>
+            <span>Search</span>
             <input
               type="search"
               value={searchValue}
@@ -77,19 +105,43 @@ export const ReportTable = ({
               placeholder={searchPlaceholder}
             />
           </label>
-          <span className="table-count">{rows.length} records</span>
+          {onDayChange ? (
+            <label className="field day-field">
+              <span>{dayLabel}</span>
+              <div className="day-field-row">
+                <input type="date" value={dayValue} onChange={(event) => onDayChange(event.target.value)} />
+                {dayValue ? (
+                  <button type="button" className="ghost-button" onClick={() => onDayChange("")}>
+                    All days
+                  </button>
+                ) : null}
+              </div>
+            </label>
+          ) : null}
+          <span className="table-count">{total ?? rows.length} records</span>
         </div>
       </div>
 
-      {supplierNames.length === 0 ? (
+      {days.length === 0 ? (
         <div className="empty-report-state">{emptyMessage}</div>
       ) : (
+        <div className="report-days">
+          {days.map(([dayKey, dayGroup], dayIndex) => (
+        <section key={dayKey} className="day-group">
+          <div className="day-group-heading">
+            <h3>{formatDayHeading(dayKey, dayGroup.value)}</h3>
+            <span>
+              {/* The oldest day shown may continue on the next page. */}
+              {dayGroup.count}
+              {hasMore && dayIndex === days.length - 1 ? "+" : ""} {dayGroup.count === 1 ? "entry" : "entries"}
+            </span>
+          </div>
         <div className="report-groups">
-          {supplierNames.map((supplierName) => (
+          {[...dayGroup.suppliers.entries()].map(([supplierName, supplierRows]) => (
             <section key={supplierName} className="supplier-group">
               <div className="supplier-group-heading">
                 <h3>{supplierName}</h3>
-                <span>{groups[supplierName].length} records</span>
+                <span>{supplierRows.length} records</span>
               </div>
 
               <div className="table-shell desktop-report">
@@ -109,7 +161,7 @@ export const ReportTable = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {groups[supplierName].map((row) => (
+                    {supplierRows.map((row) => (
                       <tr key={row._id}>
                         <td>{formatDate(row.date)}</td>
                         <td>{row.supplierName}</td>
@@ -129,7 +181,7 @@ export const ReportTable = ({
                         </td>
                       </tr>
                     ))}
-                    {groups[supplierName].length === 0 ? (
+                    {supplierRows.length === 0 ? (
                       <tr>
                         <td colSpan={desktopColSpan} className="empty-row">
                           No parcels found.
@@ -141,7 +193,7 @@ export const ReportTable = ({
               </div>
 
               <div className="mobile-report">
-                {groups[supplierName].map((row) => {
+                {supplierRows.map((row) => {
                   const isExpanded = Boolean(expandedIds[row._id]);
 
                   return (
@@ -215,15 +267,18 @@ export const ReportTable = ({
             </section>
           ))}
         </div>
+        </section>
+          ))}
+        </div>
       )}
 
       {hasMore && onLoadMore ? (
         <div className="report-load-more">
           <span>
-            Showing {loadedSuppliers} of {totalSuppliers} suppliers
+            Showing {loaded} of {total} entries
           </span>
           <button type="button" className="secondary-button" onClick={onLoadMore} disabled={loadingMore}>
-            {loadingMore ? "Loading..." : "Load more suppliers"}
+            {loadingMore ? "Loading..." : "Load more"}
           </button>
         </div>
       ) : null}

@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import request from "supertest";
 import { createApp } from "../src/app.js";
 import { Transport } from "../src/models/Transport.js";
+import { Parcel } from "../src/models/Parcel.js";
 import { connectTestDb, credentials, startTestServer } from "./setup.js";
 
 let app; // http.Server from startTestServer, bound to 127.0.0.1
@@ -50,22 +51,22 @@ afterAll(async () => {
 });
 
 describe("GET /api/parcels/report/in-stock pagination", () => {
-  it("returns whole supplier groups per page with meta", async () => {
-    const page1 = await auth(request(app).get("/api/parcels/report/in-stock?offset=0&limit=2"));
+  it("lists newest entries first, not alphabetically, with row-based meta", async () => {
+    const page1 = await auth(request(app).get("/api/parcels/report/in-stock?search=a&offset=0&limit=4"));
     expect(page1.status).toBe(200);
-    expect(page1.body.meta).toEqual({ offset: 0, limit: 2, totalSuppliers: 3, nextOffset: 2, hasMore: true });
-    expect([...new Set(page1.body.data.map((r) => r.supplierName))]).toEqual(["Alpha", "Beta"]);
-    expect(page1.body.data).toHaveLength(4);
+    // Entered order was Alpha, Alpha, Beta, Beta, Gamma, Gamma: newest (Gamma) comes first.
+    expect(page1.body.data.map((r) => r.billNumber)).toEqual(["Gamma-1", "Gamma-0", "Beta-1", "Beta-0"]);
+    expect(page1.body.meta).toEqual({ offset: 0, limit: 4, total: 6, nextOffset: 4, hasMore: true });
 
-    const page2 = await auth(request(app).get(`/api/parcels/report/in-stock?offset=${page1.body.meta.nextOffset}&limit=2`));
-    expect(page2.body.meta).toEqual({ offset: 2, limit: 2, totalSuppliers: 3, nextOffset: 3, hasMore: false });
-    expect(page2.body.data.map((r) => r.supplierName)).toEqual(["Gamma", "Gamma"]);
+    const page2 = await auth(request(app).get("/api/parcels/report/in-stock?search=a&offset=4&limit=4"));
+    expect(page2.body.data.map((r) => r.billNumber)).toEqual(["Alpha-1", "Alpha-0"]);
+    expect(page2.body.meta).toEqual({ offset: 4, limit: 4, total: 6, nextOffset: 6, hasMore: false });
   });
 
-  it("can reload everything already loaded in one call (offset 0, larger limit)", async () => {
-    const res = await auth(request(app).get("/api/parcels/report/in-stock?offset=0&limit=3"));
-    expect(res.body.data).toHaveLength(6);
-    expect(res.body.meta.hasMore).toBe(false);
+  it("puts a newly entered Z supplier at the top", async () => {
+    await createParcel({ supplierName: "Zulu", billNumber: "Z-1" });
+    const res = await auth(request(app).get("/api/parcels/report/in-stock?limit=1"));
+    expect(res.body.data[0].supplierName).toBe("Zulu");
   });
 
   it("returns only the fields the UI needs, with the transport name attached", async () => {
@@ -79,6 +80,7 @@ describe("GET /api/parcels/report/in-stock pagination", () => {
         "_id",
         "billNumber",
         "builtyNumber",
+        "createdAt",
         "date",
         "lotNumber",
         "openedDate",
@@ -94,17 +96,17 @@ describe("GET /api/parcels/report/in-stock pagination", () => {
     const bad = await auth(request(app).get("/api/parcels/report/in-stock?offset=abc&limit=-3"));
     expect(bad.status).toBe(200);
     expect(bad.body.meta.offset).toBe(0);
-    expect(bad.body.meta.limit).toBe(20);
+    expect(bad.body.meta.limit).toBe(50);
 
     const negative = await auth(request(app).get("/api/parcels/report/in-stock?offset=-5"));
     expect(negative.body.meta.offset).toBe(0);
 
     const big = await auth(request(app).get("/api/parcels/report/in-stock?limit=5000"));
-    expect(big.body.meta.limit).toBe(100);
+    expect(big.body.meta.limit).toBe(200);
   });
 
   it("returns an empty page past the end", async () => {
-    const res = await auth(request(app).get("/api/parcels/report/in-stock?offset=99"));
+    const res = await auth(request(app).get("/api/parcels/report/in-stock?offset=999"));
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual([]);
     expect(res.body.meta.hasMore).toBe(false);
@@ -116,7 +118,32 @@ describe("GET /api/parcels/report/in-stock pagination", () => {
 
     const res = await auth(request(app).get("/api/parcels/report/in-stock?search=Delta"));
     expect(res.body.data).toEqual([]);
-    expect(res.body.meta.totalSuppliers).toBe(0);
+    expect(res.body.meta.total).toBe(0);
+  });
+});
+
+describe("day filter (from/to)", () => {
+  it("keeps only parcels entered within the range", async () => {
+    const old = await createParcel({ supplierName: "OldDay", billNumber: "OLD-1" });
+    // Raw driver call: Mongoose treats createdAt as immutable.
+    await Parcel.collection.updateOne({ _id: new mongoose.Types.ObjectId(old.body.data._id) }, { $set: { createdAt: new Date("2026-03-10T10:00:00Z") } });
+    await createParcel({ supplierName: "OldDay", billNumber: "NEW-1" }); // clears the report cache
+
+    const day = await auth(
+      request(app).get("/api/parcels/report/in-stock?from=2026-03-10T00:00:00.000Z&to=2026-03-11T00:00:00.000Z")
+    );
+    expect(day.body.data.map((r) => r.billNumber)).toEqual(["OLD-1"]);
+
+    const notThatDay = await auth(
+      request(app).get("/api/parcels/report/in-stock?search=OldDay&from=2026-03-11T00:00:00.000Z")
+    );
+    expect(notThatDay.body.data.map((r) => r.billNumber)).toEqual(["NEW-1"]);
+  });
+
+  it("ignores invalid dates", async () => {
+    const res = await auth(request(app).get("/api/parcels/report/in-stock?from=not-a-date&limit=1"));
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
   });
 });
 
@@ -125,6 +152,14 @@ describe("report search", () => {
     const res = await auth(request(app).get("/api/parcels/report/in-stock?search=alp"));
     expect(res.body.data.every((r) => r.supplierName === "Alpha")).toBe(true);
     expect(res.body.data).toHaveLength(2);
+  });
+
+  it("matches bill number and builty number too", async () => {
+    await createParcel({ supplierName: "Searchy", billNumber: "INV-7781", builtyNumber: "GR-5521" });
+    const byBill = await auth(request(app).get("/api/parcels/report/in-stock?search=inv-778"));
+    expect(byBill.body.data.map((r) => r.supplierName)).toEqual(["Searchy"]);
+    const byBuilty = await auth(request(app).get("/api/parcels/report/in-stock?search=GR-552"));
+    expect(byBuilty.body.data.map((r) => r.supplierName)).toEqual(["Searchy"]);
   });
 
   it("treats regex characters literally instead of erroring", async () => {
@@ -150,15 +185,15 @@ describe("GET /api/parcels/report/opened pagination", () => {
     }
   });
 
-  it("pages opened parcels by supplier with the same meta shape", async () => {
+  it("lists most recently opened first", async () => {
     const page1 = await auth(request(app).get("/api/parcels/report/opened?search=Open&limit=2"));
     expect(page1.status).toBe(200);
-    expect(page1.body.meta).toEqual({ offset: 0, limit: 2, totalSuppliers: 3, nextOffset: 2, hasMore: true });
-    expect(page1.body.data.map((r) => r.supplierName)).toEqual(["OpenA", "OpenB"]);
+    expect(page1.body.meta).toEqual({ offset: 0, limit: 2, total: 3, nextOffset: 2, hasMore: true });
+    expect(page1.body.data.map((r) => r.supplierName)).toEqual(["OpenC", "OpenB"]);
     expect(page1.body.data.every((r) => r.status === "OPENED" && r.openedDate)).toBe(true);
 
     const page2 = await auth(request(app).get("/api/parcels/report/opened?search=Open&limit=2&offset=2"));
-    expect(page2.body.data.map((r) => r.supplierName)).toEqual(["OpenC"]);
+    expect(page2.body.data.map((r) => r.supplierName)).toEqual(["OpenA"]);
     expect(page2.body.meta.hasMore).toBe(false);
   });
 
@@ -254,7 +289,7 @@ describe("report cache", () => {
   it("keeps different pages and searches separate", async () => {
     const a = await auth(request(app).get("/api/parcels/report/in-stock?limit=1&offset=0"));
     const b = await auth(request(app).get("/api/parcels/report/in-stock?limit=1&offset=1"));
-    expect(a.body.data[0].supplierName).not.toBe(b.body.data[0].supplierName);
+    expect(a.body.data[0]._id).not.toBe(b.body.data[0]._id);
   });
 });
 
@@ -281,5 +316,35 @@ describe("CORS preflight", () => {
       .set("Access-Control-Request-Headers", "authorization");
     expect(res.status).toBe(204);
     expect(res.headers["access-control-max-age"]).toBe("86400");
+  });
+});
+
+describe("GET /api/parcels/recent (new-order notifications)", () => {
+  it("without since returns no rows and the server time to start from", async () => {
+    const res = await auth(request(app).get("/api/parcels/recent"));
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([]);
+    expect(Number.isNaN(Date.parse(res.body.meta.serverTime))).toBe(false);
+  });
+
+  it("returns parcels entered after since, oldest first, with who entered them", async () => {
+    const start = await auth(request(app).get("/api/parcels/recent"));
+    const since = start.body.meta.serverTime;
+    await new Promise((r) => setTimeout(r, 5));
+    await createParcel({ supplierName: "Notify1", billNumber: "N-1" });
+    await createParcel({ supplierName: "Notify2", billNumber: "N-2" });
+
+    const res = await auth(request(app).get(`/api/parcels/recent?since=${encodeURIComponent(since)}`));
+    expect(res.body.data.map((r) => r.supplierName)).toEqual(["Notify1", "Notify2"]);
+    expect(res.body.data[0].createdBy).toBe(credentials.admin.username);
+    expect(res.body.data[0].transportId.name).toBe("ReportTransport");
+
+    const none = await auth(request(app).get(`/api/parcels/recent?since=${encodeURIComponent(res.body.data[1].createdAt)}`));
+    expect(none.body.data).toEqual([]);
+  });
+
+  it("requires login", async () => {
+    const res = await request(app).get("/api/parcels/recent");
+    expect(res.status).toBe(401);
   });
 });

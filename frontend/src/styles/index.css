@@ -367,6 +367,7 @@ svg {
 .table-count {
   background: rgba(16, 34, 31, 0.06);
   color: var(--accent-dark);
+  white-space: nowrap;
 }
 
 .banner,
@@ -673,4 +674,92 @@ th {
   flex-wrap: wrap;
   color: var(--muted, #6b7280);
   font-size: 0.9rem;
+}
+
+/* Day-wise sections in reports: newest day first. */
+.report-days {
+  display: grid;
+  gap: 22px;
+}
+
+.day-group {
+  display: grid;
+  gap: 12px;
+}
+
+.day-group-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.day-group-heading h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.day-group-heading span {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.day-field {
+  flex: 0 1 220px;
+}
+
+.day-field-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.day-field-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* New-order notification banner (in-app). */
+.order-alert {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 50;
+  width: min(360px, calc(100vw - 32px));
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: #fff;
+  border-left: 5px solid var(--accent);
+  box-shadow: 0 16px 36px rgba(10, 26, 24, 0.22);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.order-alert strong {
+  color: var(--accent-dark);
+}
+
+.order-alert span {
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+}
+
+.report-header-tools .table-count {
+  align-self: center;
+}
+
+.day-field-row .ghost-button {
+  width: auto;
+  white-space: nowrap;
 }

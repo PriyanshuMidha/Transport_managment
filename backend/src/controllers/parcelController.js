@@ -18,6 +18,7 @@ const listProjection = {
   date: 1,
   status: 1,
   openedDate: 1,
+  createdAt: 1,
 };
 
 const MAX_SEARCH_LENGTH = 100;
@@ -84,10 +85,9 @@ const buildReportQuery = (status, search = "") => {
 
   if (trimmedSearch) {
     // Escape user input so it is matched literally (no regex injection or ReDoS).
-    query.supplierName = {
-      $regex: escapeRegex(trimmedSearch),
-      $options: "i",
-    };
+    // One box searches party (supplier) name, bill number and builty number.
+    const pattern = { $regex: escapeRegex(trimmedSearch), $options: "i" };
+    query.$or = [{ supplierName: pattern }, { billNumber: pattern }, { builtyNumber: pattern }];
   }
 
   return query;
@@ -116,8 +116,8 @@ export const getParcels = asyncHandler(async (req, res) => {
   return sendSuccess(res, parcels, "Parcels fetched successfully");
 });
 
-const DEFAULT_SUPPLIER_PAGE_SIZE = 20;
-const MAX_SUPPLIER_PAGE_SIZE = 100;
+const DEFAULT_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 200;
 
 const parseIntInRange = (value, fallback, min, max) => {
   const parsed = Number.parseInt(value, 10);
@@ -125,71 +125,73 @@ const parseIntInRange = (value, fallback, min, max) => {
   return Math.min(parsed, max);
 };
 
-// One aggregation = one round trip to MongoDB. When the database is far from the server,
-// each round trip costs hundreds of ms, so this matters more than raw query time.
-// It finds the sorted list of matching suppliers, counts them, takes one page of names,
-// and pulls that page's rows, all in a single request.
-const querySupplierPage = async (query, offset, limit) => {
-  // Rows for the page: same filters minus the search, since the names already matched it.
-  const { supplierName: _search, ...rowFilter } = query;
+const parseDateParam = (value) => {
+  if (!value) return null;
+  const parsed = new Date(String(value));
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
 
+// Each report is ordered by the moment that matters for it: in-stock by when the parcel
+// was entered, opened by when it was opened. Newest first; _id breaks ties.
+const REPORT_SORT_FIELD = {
+  [PARCEL_STATUS.IN_STOCK]: "createdAt",
+  [PARCEL_STATUS.OPENED]: "openedDate",
+};
+
+// One aggregation = one round trip to MongoDB (count + page together).
+const queryReportPage = async (query, sortField, offset, limit) => {
   const [result] = await Parcel.aggregate([
     { $match: query },
-    { $group: { _id: "$supplierName" } },
-    { $sort: { _id: 1 } },
     {
       $facet: {
         total: [{ $count: "n" }],
-        page: [
+        rows: [
+          { $sort: { [sortField]: -1, _id: -1 } },
           { $skip: offset },
           { $limit: limit },
-          { $group: { _id: null, names: { $push: "$_id" } } },
-          {
-            $lookup: {
-              from: Parcel.collection.name,
-              let: { names: "$names" },
-              pipeline: [
-                { $match: rowFilter },
-                { $match: { $expr: { $in: ["$supplierName", "$$names"] } } },
-                { $sort: { supplierName: 1, date: -1 } },
-                { $project: listProjection },
-              ],
-              as: "rows",
-            },
-          },
+          { $project: listProjection },
         ],
       },
     },
   ]);
 
-  const page = result.page[0];
-  return {
-    totalSuppliers: result.total[0]?.n ?? 0,
-    pageSupplierCount: page?.names.length ?? 0,
-    rows: page?.rows ?? [],
-  };
+  return { total: result.total[0]?.n ?? 0, rows: result.rows };
 };
 
-// Paginates a report by supplier (?offset=&limit= count suppliers, not rows), so every
-// supplier group arrives whole and the frontend's supplier grouping stays correct.
-const sendSupplierPage = async (req, res, status, message) => {
+// Paginates a report by rows, newest first (?offset=&limit= count rows).
+// Optional filters: ?search= (supplier, bill or builty number) and ?from=&to= (ISO
+// timestamps bounding the report's date field; the frontend sends a local day's bounds).
+const sendReportPage = async (req, res, status, message) => {
   const started = performance.now();
+  const sortField = REPORT_SORT_FIELD[status];
   const query = buildReportQuery(status, req.query.search || "");
+  const from = parseDateParam(req.query.from);
+  const to = parseDateParam(req.query.to);
+  if (from || to) {
+    query[sortField] = { ...(from && { $gte: from }), ...(to && { $lt: to }) };
+  }
   const offset = parseIntInRange(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
-  const limit = parseIntInRange(req.query.limit, DEFAULT_SUPPLIER_PAGE_SIZE, 1, MAX_SUPPLIER_PAGE_SIZE);
+  const limit = parseIntInRange(req.query.limit, DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE);
 
-  const cacheKey = JSON.stringify([status, query.supplierName?.$regex ?? "", offset, limit]);
+  const cacheKey = JSON.stringify([
+    status,
+    String(req.query.search || "").trim().slice(0, MAX_SEARCH_LENGTH).toLowerCase(),
+    from?.toISOString() ?? "",
+    to?.toISOString() ?? "",
+    offset,
+    limit,
+  ]);
   let page = getCachedReport(cacheKey);
   const cacheHit = Boolean(page);
   let dbMs = 0;
 
   if (!page) {
-    const { totalSuppliers, pageSupplierCount, rows } = await querySupplierPage(query, offset, limit);
+    const { total, rows } = await queryReportPage(query, sortField, offset, limit);
     dbMs = performance.now() - started;
-    const nextOffset = offset + pageSupplierCount;
+    const nextOffset = offset + rows.length;
     page = {
       data: await attachTransportRefs(rows),
-      meta: { offset, limit, totalSuppliers, nextOffset, hasMore: nextOffset < totalSuppliers },
+      meta: { offset, limit, total, nextOffset, hasMore: nextOffset < total },
     };
     setCachedReport(cacheKey, page);
   }
@@ -208,12 +210,30 @@ const sendSupplierPage = async (req, res, status, message) => {
 };
 
 export const getOpenedParcelsReport = asyncHandler((req, res) =>
-  sendSupplierPage(req, res, PARCEL_STATUS.OPENED, "Opened report fetched successfully")
+  sendReportPage(req, res, PARCEL_STATUS.OPENED, "Opened report fetched successfully")
 );
 
 export const getInStockParcelsReport = asyncHandler((req, res) =>
-  sendSupplierPage(req, res, PARCEL_STATUS.IN_STOCK, "In-stock report fetched successfully")
+  sendReportPage(req, res, PARCEL_STATUS.IN_STOCK, "In-stock report fetched successfully")
 );
+
+const RECENT_LIMIT = 20;
+
+// Parcels entered after ?since= (ISO timestamp), oldest first, for new-order notifications.
+// Without since, returns nothing but the server's clock, so clients start from "now".
+export const getRecentParcels = asyncHandler(async (req, res) => {
+  const serverTime = new Date();
+  const since = parseDateParam(req.query.since);
+  const data = since
+    ? await attachTransportRefs(
+        await Parcel.find({ isDeleted: false, createdAt: { $gt: since } }, { ...listProjection, createdAt: 1, createdBy: 1 })
+          .sort({ createdAt: 1, _id: 1 })
+          .limit(RECENT_LIMIT)
+          .lean()
+      )
+    : [];
+  return sendSuccess(res, data, "Recent parcels fetched successfully", 200, { serverTime: serverTime.toISOString() });
+});
 
 export const editParcel = asyncHandler(async (req, res) => {
   const parcel = await Parcel.findById(req.params.id);

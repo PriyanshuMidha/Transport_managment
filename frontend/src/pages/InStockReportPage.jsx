@@ -11,7 +11,7 @@ export const InStockReportPage = ({
   actionLoadingId,
   onAddTransportClick,
 }) => {
-  const { rows, search, setSearch, error, setError, loading, searchLoading, reload, paginationProps } =
+  const { rows, search, setSearch, day, setDay, error, setError, loading, searchLoading, reload, paginationProps } =
     useSupplierReport(getInStockReport, "in-stock");
   const [editingParcel, setEditingParcel] = useState(null);
 
@@ -50,10 +50,14 @@ export const InStockReportPage = ({
             rows={rows}
             searchValue={search}
             onSearchChange={setSearch}
-            searchPlaceholder="Search by supplier name"
+            searchPlaceholder="Party name, bill no. or builty no."
             loading={searchLoading}
             emptyMessage="No in-stock parcels found."
             {...paginationProps}
+            dayField="createdAt"
+            dayLabel="Entered on"
+            dayValue={day}
+            onDayChange={setDay}
             actions={[
               {
                 key: "edit",

@@ -79,6 +79,10 @@ const parcelSchema = new mongoose.Schema(
 );
 
 parcelSchema.index({ isDeleted: 1, status: 1, supplierName: 1, date: -1 });
+// Newest-first reports and new-order polling.
+parcelSchema.index({ isDeleted: 1, status: 1, createdAt: -1 });
+parcelSchema.index({ isDeleted: 1, status: 1, openedDate: -1 });
+parcelSchema.index({ createdAt: -1 });
 parcelSchema.index({ transportId: 1 });
 
 export const Parcel = mongoose.model("Parcel", parcelSchema);
