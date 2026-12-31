@@ -84,7 +84,7 @@ export default function App() {
     try {
       await updateParcel(parcel._id, payload);
     } catch (actionError) {
-      setError(actionError.message);
+      if (actionError.details?.code !== "DUPLICATE_ORDER") setError(actionError.message);
       throw actionError;
     } finally {
       setActionLoadingId("");

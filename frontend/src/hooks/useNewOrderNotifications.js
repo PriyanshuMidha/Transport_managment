@@ -4,6 +4,7 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 import { getRecentParcels } from "../api/parcels";
 
 const POLL_MS = 30 * 1000;
+const STALE_AFTER_MS = 5 * 60 * 1000;
 
 // Orders entered on this device: no need to notify the person who just saved them.
 const createdHere = new Set();
@@ -101,6 +102,17 @@ export const useNewOrderNotifications = (enabled) => {
         if (!fresh.length) return;
 
         const latest = fresh[fresh.length - 1];
+        // Phones pause the app in the background, so on reopening we may find orders from
+        // hours ago. Say so plainly instead of announcing them as new.
+        const caughtUp = Date.now() - new Date(latest.createdAt).getTime() > STALE_AFTER_MS;
+        if (caughtUp) {
+          setAlert({
+            title: `${fresh.length} order${fresh.length === 1 ? "" : "s"} entered while the app was closed`,
+            body: `Latest: ${latest.supplierName} · ${describe(latest)}`,
+            key: latest._id,
+          });
+          return;
+        }
         const title =
           fresh.length === 1 ? `New order: ${latest.supplierName}` : `${fresh.length} new orders (latest: ${latest.supplierName})`;
         const body = describe(latest);

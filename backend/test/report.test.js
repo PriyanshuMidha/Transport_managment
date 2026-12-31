@@ -13,17 +13,21 @@ let transportId;
 
 const auth = (req) => req.set("Authorization", `Bearer ${token}`);
 
-const createParcel = (overrides = {}) =>
-  auth(request(app).post("/api/parcels")).send({
+// Unique bill/builty by default, so tests only hit the duplicate check on purpose.
+let parcelSeq = 0;
+const createParcel = (overrides = {}) => {
+  parcelSeq += 1;
+  return auth(request(app).post("/api/parcels")).send({
     date: "2026-01-01",
     supplierName: "Acme",
     receiverName: "Bob",
     transportId,
-    billNumber: "B1",
-    builtyNumber: "BT1",
+    billNumber: `B-${parcelSeq}`,
+    builtyNumber: `BT-${parcelSeq}`,
     lotNumber: "L1",
     ...overrides,
   });
+};
 
 beforeAll(async () => {
   await connectTestDb("report");
@@ -346,5 +350,74 @@ describe("GET /api/parcels/recent (new-order notifications)", () => {
   it("requires login", async () => {
     const res = await request(app).get("/api/parcels/recent");
     expect(res.status).toBe(401);
+  });
+});
+
+describe("duplicate orders", () => {
+  it("rejects the same party + bill number with details of the existing order", async () => {
+    const first = await createParcel({ supplierName: "Dup Traders", billNumber: "DUP-100" });
+    expect(first.status).toBe(201);
+
+    const again = await createParcel({ supplierName: "dup traders ", billNumber: "dup-100" });
+    expect(again.status).toBe(409);
+    expect(again.body.message).toBe("This order is already present");
+    expect(again.body.details.code).toBe("DUPLICATE_ORDER");
+    expect(again.body.details.existing).toMatchObject({
+      supplierName: "Dup Traders",
+      billNumber: "DUP-100",
+      createdBy: credentials.admin.username,
+      transportId: { name: "ReportTransport" },
+    });
+  });
+
+  it("rejects the same builty number on the same transport", async () => {
+    await createParcel({ supplierName: "Builty One", builtyNumber: "GR-777" });
+    const again = await createParcel({ supplierName: "Builty Two", builtyNumber: "gr-777" });
+    expect(again.status).toBe(409);
+  });
+
+  it("allows the same builty number on a different transport", async () => {
+    const other = await Transport.create({ name: "OtherCarrier", normalizedName: "othercarrier" });
+    await createParcel({ supplierName: "Carrier A", builtyNumber: "GR-888" });
+    const res = await createParcel({ supplierName: "Carrier B", builtyNumber: "GR-888", transportId: other._id.toString() });
+    expect(res.status).toBe(201);
+  });
+
+  it("saves anyway when allowDuplicate is true", async () => {
+    await createParcel({ supplierName: "Twice Ltd", billNumber: "TW-1" });
+    const res = await createParcel({ supplierName: "Twice Ltd", billNumber: "TW-1", allowDuplicate: true });
+    expect(res.status).toBe(201);
+  });
+
+  it("checks edits too, but not against the parcel itself", async () => {
+    const a = await createParcel({ supplierName: "Edit A", billNumber: "EA-1", builtyNumber: "EA-B1" });
+    const b = await createParcel({ supplierName: "Edit B", billNumber: "EB-1", builtyNumber: "EB-B1" });
+    const body = (overrides) => ({
+      date: "2026-01-01",
+      supplierName: "Edit B",
+      receiverName: "Bob",
+      transportId,
+      billNumber: "EB-1",
+      builtyNumber: "EB-B1",
+      lotNumber: "L2",
+      ...overrides,
+    });
+
+    const same = await auth(request(app).patch(`/api/parcels/${b.body.data._id}`)).send(body());
+    expect(same.status).toBe(200);
+
+    const clash = await auth(request(app).patch(`/api/parcels/${b.body.data._id}`)).send(
+      body({ supplierName: "Edit A", billNumber: "EA-1" })
+    );
+    expect(clash.status).toBe(409);
+    expect(a.status).toBe(201);
+  });
+
+  it("ignores deleted parcels", async () => {
+    const created = await createParcel({ supplierName: "Gone Co", billNumber: "GONE-1" });
+    await auth(request(app).patch(`/api/parcels/${created.body.data._id}/open`));
+    await auth(request(app).delete(`/api/parcels/${created.body.data._id}`)).send({ confirmPassword: credentials.deletePassword });
+    const res = await createParcel({ supplierName: "Gone Co", billNumber: "GONE-1" });
+    expect(res.status).toBe(201);
   });
 });

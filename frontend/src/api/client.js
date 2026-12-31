@@ -22,7 +22,10 @@ const parseResponse = async (response) => {
   }
 
   if (!response.ok) {
-    throw new Error(payload?.message || "Something went wrong");
+    const error = new Error(payload?.message || "Something went wrong");
+    error.status = response.status;
+    error.details = payload?.details || null;
+    throw error;
   }
 
   return payload;

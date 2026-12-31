@@ -31,13 +31,15 @@ afterAll(async () => {
   await mongoose.disconnect();
 });
 
+// Each call is a distinct order (unique bill/builty), so it never trips the duplicate check.
+let payloadSeq = 0;
 const validPayload = () => ({
   date: "2026-01-01",
   supplierName: "Acme",
   receiverName: "Bob",
   transportId,
-  billNumber: "B1",
-  builtyNumber: "BT1",
+  billNumber: `B${++payloadSeq}`,
+  builtyNumber: `BT${payloadSeq}`,
   lotNumber: "L1",
 });
 

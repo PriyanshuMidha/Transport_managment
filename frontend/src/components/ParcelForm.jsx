@@ -37,18 +37,22 @@ export const ParcelForm = ({
 }) => {
   const [formData, setFormData] = useState(() => sanitizeFormValues(initialValues) || createInitialFormState());
   const [error, setError] = useState("");
+  // Set when the server says this order is already present; offers "Save anyway".
+  const [duplicate, setDuplicate] = useState(null);
 
   useEffect(() => {
     setFormData(sanitizeFormValues(initialValues));
     setError("");
+    setDuplicate(null);
   }, [initialValues]);
 
   const handleChange = (field) => (event) => {
     setFormData((current) => ({ ...current, [field]: event.target.value }));
+    setDuplicate(null);
   };
 
-  const handleSubmit = async (event) => {
-    event.preventDefault();
+  const handleSubmit = async (event, { allowDuplicate = false } = {}) => {
+    event?.preventDefault();
 
     if (
       !formData.date ||
@@ -64,9 +68,11 @@ export const ParcelForm = ({
     }
 
     setError("");
+    setDuplicate(null);
 
     try {
       await onSubmit({
+        ...(allowDuplicate && { allowDuplicate: true }),
         ...formData,
         supplierName: formData.supplierName.trim(),
         receiverName: formData.receiverName.trim(),
@@ -79,7 +85,11 @@ export const ParcelForm = ({
         setFormData(createInitialFormState());
       }
     } catch (submitError) {
-      setError(submitError.message);
+      if (submitError.details?.code === "DUPLICATE_ORDER") {
+        setDuplicate(submitError.details.existing);
+      } else {
+        setError(submitError.message);
+      }
     }
   };
 
@@ -163,6 +173,42 @@ export const ParcelForm = ({
       </div>
 
       {error ? <p className="error-text">{error}</p> : null}
+
+      {duplicate ? (
+        <div className="duplicate-warning" role="alert">
+          <strong>This order is already present</strong>
+          <span>
+            {duplicate.supplierName} · Bill {duplicate.billNumber} · Builty {duplicate.builtyNumber}
+            {duplicate.transportId?.name ? ` · ${duplicate.transportId.name}` : ""}
+          </span>
+          <span>
+            {duplicate.status === "OPENED" ? "Already opened" : "In stock"}
+            {duplicate.createdAt
+              ? ` · entered ${new Date(duplicate.createdAt).toLocaleString("en-IN", {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}`
+              : ""}
+            {duplicate.createdBy ? ` by ${duplicate.createdBy}` : ""}
+          </span>
+          <div className="duplicate-actions">
+            <button type="button" className="ghost-button" onClick={() => setDuplicate(null)} disabled={loading}>
+              Don't save
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => handleSubmit(null, { allowDuplicate: true })}
+              disabled={loading}
+            >
+              Save anyway
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="form-actions">
         {onCancel ? (

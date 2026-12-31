@@ -22,7 +22,7 @@ export const InStockReportPage = ({
       await onUpdateParcel(parcel, payload);
       await reload();
     } catch (submitError) {
-      setError(submitError.message);
+      if (submitError.details?.code !== "DUPLICATE_ORDER") setError(submitError.message);
       throw submitError;
     }
   };

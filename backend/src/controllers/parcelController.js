@@ -93,6 +93,35 @@ const buildReportQuery = (status, search = "") => {
   return query;
 };
 
+const exactMatch = (value) => ({ $regex: `^${escapeRegex(value)}$`, $options: "i" });
+
+// An order counts as already present when another live parcel has the same party and
+// bill number, or the same builty number with the same transport (case-insensitive).
+// The client can still save it on purpose by resending with allowDuplicate: true.
+const assertNotDuplicate = async (payload, { allowDuplicate, excludeId } = {}) => {
+  if (allowDuplicate === true || allowDuplicate === "true") return;
+
+  const existing = await Parcel.findOne(
+    {
+      isDeleted: false,
+      ...(excludeId && { _id: { $ne: excludeId } }),
+      $or: [
+        { supplierName: exactMatch(payload.supplierName), billNumber: exactMatch(payload.billNumber) },
+        { builtyNumber: exactMatch(payload.builtyNumber), transportId: payload.transportId },
+      ],
+    },
+    { supplierName: 1, billNumber: 1, builtyNumber: 1, lotNumber: 1, transportId: 1, status: 1, createdAt: 1, createdBy: 1 }
+  ).lean();
+
+  if (!existing) return;
+
+  const transport = await getTransportRef(existing.transportId);
+  throw createError("This order is already present", 409, {
+    code: "DUPLICATE_ORDER",
+    existing: { ...existing, transportId: transport },
+  });
+};
+
 const populateOne = async (parcelId) => {
   const parcel = await Parcel.findById(parcelId).lean();
   if (!parcel) return null;
@@ -104,6 +133,7 @@ const populateOne = async (parcelId) => {
 
 export const createParcel = asyncHandler(async (req, res) => {
   const payload = await formatCreatePayload(req.body, req.user.username);
+  await assertNotDuplicate(payload, { allowDuplicate: req.body.allowDuplicate });
   const parcel = await Parcel.create(payload);
   clearReportCache();
   const populatedParcel = await populateOne(parcel._id);
@@ -251,6 +281,7 @@ export const editParcel = asyncHandler(async (req, res) => {
   }
 
   const payload = await formatEditPayload(req.body);
+  await assertNotDuplicate(payload, { allowDuplicate: req.body.allowDuplicate, excludeId: parcel._id });
 
   Object.assign(parcel, payload, {
     updatedBy: req.user.username,
