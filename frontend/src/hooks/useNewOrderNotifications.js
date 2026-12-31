@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { getRecentParcels } from "../api/parcels";
+import { isPushActive, PUSH_GRANTED_EVENT } from "./usePushNotifications";
 
 const POLL_MS = 30 * 1000;
 const STALE_AFTER_MS = 5 * 60 * 1000;
@@ -43,6 +44,7 @@ export const requestNotificationPermission = async () => {
   try {
     if (isNative) {
       const { display } = await LocalNotifications.requestPermissions();
+      if (display === "granted") window.dispatchEvent(new Event(PUSH_GRANTED_EVENT));
       return display === "granted" ? "granted" : "denied";
     }
     if ("Notification" in window) {
@@ -117,7 +119,8 @@ export const useNewOrderNotifications = (enabled) => {
           fresh.length === 1 ? `New order: ${latest.supplierName}` : `${fresh.length} new orders (latest: ${latest.supplierName})`;
         const body = describe(latest);
         setAlert({ title, body, key: latest._id });
-        showSystemNotification(title, body);
+        // With push on, Firebase already put this in the notification tray.
+        if (!isPushActive()) showSystemNotification(title, body);
       } catch {
         // Network blip or logged out: try again next round.
       }
@@ -136,11 +139,13 @@ export const useNewOrderNotifications = (enabled) => {
 
     poll().then(() => !cancelled && schedule());
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("push:received", poll);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timerId);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("push:received", poll);
       sinceRef.current = null;
     };
   }, [enabled]);

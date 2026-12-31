@@ -7,3 +7,6 @@ frontend/.env
 frontend/.env.production
 frontend/android
 .vitest
+
+# Firebase app config: kept out of the public repo, added locally before building the APK
+frontend/android/app/google-services.json

@@ -12,6 +12,7 @@ import { ParcelEntryPage } from "./pages/ParcelEntryPage";
 import { InStockReportPage } from "./pages/InStockReportPage";
 import { OpenedReportPage } from "./pages/OpenedReportPage";
 import { clearReportViewCache } from "./hooks/useSupplierReport";
+import { unregisterPush, usePushNotifications } from "./hooks/usePushNotifications";
 import { markCreatedHere, useNewOrderNotifications } from "./hooks/useNewOrderNotifications";
 
 export default function App() {
@@ -25,8 +26,10 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState("");
   const [actionLoadingId, setActionLoadingId] = useState("");
   const { alert: orderAlert, dismissAlert } = useNewOrderNotifications(authed);
+  usePushNotifications(authed);
 
   const handleLogout = () => {
+    unregisterPush();
     logout();
     clearReportViewCache();
     setAuthed(false);

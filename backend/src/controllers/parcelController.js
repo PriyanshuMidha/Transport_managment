@@ -6,6 +6,7 @@ import { createError, sendSuccess } from "../utils/apiResponse.js";
 import { PARCEL_STATUS } from "../utils/constants.js";
 import { attachTransportRefs, getTransportRef } from "../services/transportCache.js";
 import { clearReportCache, getCachedReport, setCachedReport } from "../services/reportCache.js";
+import { notifyNewParcel } from "../services/pushService.js";
 
 // Only the fields the frontend reads. Keeps the payload and BSON decode small.
 const listProjection = {
@@ -137,6 +138,10 @@ export const createParcel = asyncHandler(async (req, res) => {
   const parcel = await Parcel.create(payload);
   clearReportCache();
   const populatedParcel = await populateOne(parcel._id);
+
+  // Fire and forget: the phone that saved the order gets its answer without waiting on FCM.
+  const excludeToken = typeof req.body.deviceToken === "string" ? req.body.deviceToken : undefined;
+  notifyNewParcel(populatedParcel, { excludeToken });
 
   return sendSuccess(res, populatedParcel, "Parcel created successfully", 201);
 });

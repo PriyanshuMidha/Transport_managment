@@ -1,7 +1,10 @@
 import { apiClient } from "./client";
+import { getPushToken } from "../hooks/usePushNotifications";
 
+// deviceToken tells the server which phone saved the order, so that phone gets no push.
 export const createParcel = async (payload) => {
-  const response = await apiClient.post("/parcels", payload);
+  const deviceToken = getPushToken();
+  const response = await apiClient.post("/parcels", deviceToken ? { ...payload, deviceToken } : payload);
   return response.data;
 };
 

@@ -8,6 +8,7 @@ import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import { requireAuth } from "./middleware/auth.js";
 import { env } from "./config/env.js";
 import authRoutes from "./routes/authRoutes.js";
+import deviceRoutes from "./routes/deviceRoutes.js";
 import parcelRoutes from "./routes/parcelRoutes.js";
 import transportRoutes from "./routes/transportRoutes.js";
 
@@ -86,6 +87,7 @@ export const createApp = () => {
   app.use("/api/auth", loginLimiter, authRoutes);
   app.use("/api/transports", requireAuth, transportRoutes);
   app.use("/api/parcels", requireAuth, parcelRoutes);
+  app.use("/api/devices", requireAuth, deviceRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
